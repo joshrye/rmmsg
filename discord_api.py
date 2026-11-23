@@ -442,8 +442,9 @@ class DiscordAPI:
 
                     scope = r.headers.get("X-RateLimit-Scope", "unknown")
                     is_global = r.headers.get("X-RateLimit-Global") == "true"
-                    print(f"Rate limited (scope: {scope}, global: {is_global}). Sleeping for {retry + 0.5:.2f}s...")
-                    if self.shutdown.wait(retry + 0.5):
+                    sleep_time = retry * 2
+                    print(f"Rate limited (scope: {scope}, global: {is_global}). Sleeping for {sleep_time:.2f}s...")
+                    if self.shutdown.wait(sleep_time):
                         return None
                     continue
 
