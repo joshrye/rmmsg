@@ -436,13 +436,13 @@ class DiscordAPI:
                             pass
                     if retry is None:
                         try:
-                            retry = float(r.json().get("retry_after", 5))
+                            retry = float(r.json().get("retry_after"))
                         except (JSONDecodeError, ValueError, TypeError):
-                            retry = 5.0
+                            pass
 
                     scope = r.headers.get("X-RateLimit-Scope", "unknown")
                     is_global = r.headers.get("X-RateLimit-Global") == "true"
-                    sleep_time = retry * 2
+                    sleep_time = retry * 2 if retry is not None else 5.0
                     print(f"Rate limited (scope: {scope}, global: {is_global}). Sleeping for {sleep_time:.2f}s...")
                     if self.shutdown.wait(sleep_time):
                         return None
