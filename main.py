@@ -274,6 +274,33 @@ def validate_config(cfg: dict) -> None:
             )
 
 
+def _resolve_range(cfg: dict) -> tuple[str | None, str | None]:
+    """Map configured range bounds to Discord snowflake (min_id, max_id)."""
+    range_cfg = cfg.get("range") or {}
+    range_mode = range_cfg.get("mode", "none")
+    min_id = None
+    max_id = None
+    if range_mode == "date":
+        date_range = range_cfg.get("date") or {}
+        start_date = date_range.get("after")
+        end_date = date_range.get("before")
+        if start_date is not None:
+            start_unix = int(_parse_date(start_date, "range.date.after"))
+            min_id = str(utils.to_snowflake(start_unix))
+        if end_date is not None:
+            end_unix = int(_parse_date(end_date, "range.date.before"))
+            max_id = str(utils.to_snowflake(end_unix))
+    elif range_mode == "msgid":
+        msgid_range = range_cfg.get("msgid") or {}
+        after_id = msgid_range.get("after")
+        before_id = msgid_range.get("before")
+        if after_id is not None:
+            min_id = str(after_id)
+        if before_id is not None:
+            max_id = str(before_id)
+    return min_id, max_id
+
+
 def _run(api: DiscordAPI, cfg: dict) -> int:
     # Start a Gateway connection to maintain a live session during the wipe.
     # This keeps the account appearing online (like a real client) and catches
@@ -299,26 +326,26 @@ def _run(api: DiscordAPI, cfg: dict) -> int:
             user = resp.json()
             print(f"Logged in as: {user.get('username', 'Unknown')}")
 
-        range_cfg = cfg.get("range", {})
+        min_id, max_id = _resolve_range(cfg)
+        range_cfg = cfg.get("range") or {}
         range_mode = range_cfg.get("mode", "none")
-        min_id = None
-        max_id = None
         if range_mode == "date":
-            date_range = range_cfg.get("date", {})
-            start_date = date_range.get("after", None)
-            end_date = date_range.get("before", None)
+            date_range = range_cfg.get("date") or {}
+            start_date = date_range.get("after")
+            end_date = date_range.get("before")
             if start_date is not None and end_date is not None:
-                start_unix = int(_parse_date(start_date, "range.date.after"))
-                end_unix = int(_parse_date(end_date, "range.date.before"))
-                min_id = str(utils.to_snowflake(start_unix))
-                max_id = str(utils.to_snowflake(end_unix))
                 print(f"Searching for messages between {start_date} and {end_date}")
+            elif start_date is not None:
+                print(f"Searching for messages after {start_date}")
+            elif end_date is not None:
+                print(f"Searching for messages before {end_date}")
         elif range_mode == "msgid":
-            msgid_range = range_cfg.get("msgid", {})
-            min_id = msgid_range.get("after", None)
-            max_id = msgid_range.get("before", None)
-            if min_id and max_id:
+            if min_id is not None and max_id is not None:
                 print(f"Searching for messages between msgid {min_id} and {max_id}")
+            elif min_id is not None:
+                print(f"Searching for messages after msgid {min_id}")
+            elif max_id is not None:
+                print(f"Searching for messages before msgid {max_id}")
 
         rules = cfg.get("rules", {})
         raw_mode = str(rules.get("mode", "preserve")).lower()
