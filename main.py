@@ -195,7 +195,7 @@ def process_dm(api: DiscordAPI, user_id: str, rules_mode: str = "preserve", dm_r
 
 
 VALID_RANGE_MODES = ("none", "date", "msgid")
-VALID_RULES_MODES = ("preserve", "target", "whitelist")
+VALID_RULES_MODES = ("preserve", "target")
 
 
 def _parse_date(value, where: str) -> float:
@@ -209,6 +209,33 @@ def _parse_date(value, where: str) -> float:
         except ValueError:
             pass
     raise ValueError(f"{where}: not a valid ISO 8601 date: {value!r}")
+
+
+def _parse_guild_filters(guilds, where: str) -> dict[str, set[str]]:
+    """Build a guild_id -> channel_ids map, rejecting invalid or duplicate entries."""
+    if not isinstance(guilds, list):
+        raise ValueError(f"{where}: must be a list")
+    guild_filters: dict[str, set[str]] = {}
+    for guild_entry in guilds:
+        if not isinstance(guild_entry, dict):
+            raise ValueError(f"{where}: each entry must be a mapping")
+        raw_id = guild_entry.get("id")
+        gid = "" if raw_id is None else str(raw_id)
+        if not gid:
+            raise ValueError(f"{where}: entry missing 'id'")
+        if gid in guild_filters:
+            raise ValueError(
+                f"{where}: duplicate guild ID {gid!r} — combine channels into one entry"
+            )
+        channels = guild_entry.get("channels")
+        if channels is None:
+            ch_set: set[str] = set()
+        elif isinstance(channels, list):
+            ch_set = set(str(c) for c in channels)
+        else:
+            raise ValueError(f"{where} (guild {gid!r}): 'channels' must be a list")
+        guild_filters[gid] = ch_set
+    return guild_filters
 
 
 def validate_config(cfg: dict) -> None:
@@ -272,6 +299,15 @@ def validate_config(cfg: dict) -> None:
             raise ValueError(
                 f"rules.mode: unknown value {raw_mode!r}. Valid options: {', '.join(VALID_RULES_MODES)}"
             )
+        for section_name in VALID_RULES_MODES:
+            section = rules.get(section_name)
+            if section is None:
+                continue
+            if not isinstance(section, dict):
+                raise ValueError(f"rules.{section_name}: must be a mapping")
+            guilds = section.get("guilds")
+            if guilds is not None:
+                _parse_guild_filters(guilds, f"rules.{section_name}.guilds")
 
 
 def _resolve_range(cfg: dict) -> tuple[str | None, str | None]:
@@ -350,19 +386,12 @@ def _run(api: DiscordAPI, cfg: dict) -> int:
         rules = cfg.get("rules", {})
         raw_mode = str(rules.get("mode", "preserve")).lower()
         # Support "preserve" (spares listed items) and "target" (only deletes listed items)
-        # Backward compatibility: "blacklist" -> preserve, "whitelist" -> target
-        if raw_mode in ("target", "whitelist"):
-            rules_mode = "target"
-            rule_section = rules.get("target") or rules.get("whitelist") or {}
-        else:
-            rules_mode = "preserve"
-            rule_section = rules.get("preserve") or rules.get("blacklist") or {}
+        rules_mode = "target" if raw_mode == "target" else "preserve"
+        rule_section = rules.get(rules_mode) or {}
 
-        guild_filters = {}
-        for guild_entry in rule_section.get("guilds", []):
-            gid = str(guild_entry.get("id", ""))
-            ch_set = set(str(c) for c in guild_entry.get("channels", []))
-            guild_filters[gid] = ch_set
+        guild_filters = _parse_guild_filters(
+            rule_section.get("guilds") or [], f"rules.{rules_mode}.guilds"
+        )
 
         dm_rules = set(str(d) for d in rule_section.get("dms", []))
 
